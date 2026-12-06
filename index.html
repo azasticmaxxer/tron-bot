@@ -307,7 +307,6 @@
       <input id="apiKey" type="password" placeholder="Paste Gemini API Key" title="Stored locally in browser localStorage" style="width: 170px;" />
       <span id="keyBadge" class="key-badge need">Key Needed</span>
       <button id="openDirBtn" title="Grant read/write access to a local folder">Open Folder</button>
-      <button id="espBtn" title="Connect ESP32 16x2 LCD over USB Web Serial">ESP32 LCD</button>
       <button id="themeBtn" title="Switch Light / TRON Dark theme">TRON Dark</button>
       <button id="guideBtn" title="How to use TRON BOT & available tools">? How to Use</button>
       <button id="exportBtn" title="Download chat + tool trace JSON">Export</button>
@@ -404,7 +403,6 @@
     </div>
     <div class="stat-group">
       <span id="statWorkspace">Workspace: Not Mounted</span>
-      <span id="statEsp">ESP32: Disconnected</span>
     </div>
   </footer>
 
@@ -416,10 +414,10 @@
       </div>
       <h3>1. Setup</h3>
       <ul>
-        <li><strong>Gemini API Key:</strong> Paste your key in the top bar (stored strictly in browser <code>localStorage</code>).</li>
-        <li><strong>Secure Context (Chrome/Edge):</strong> <code>Open Folder</code> and <code>ESP32 LCD</code> require <code>https://</code> (GitHub Pages) or <code>http://localhost</code>.</li>
+        <li><strong>Gemini API Key:</strong> Paste your key in the top bar (stored strictly in browser <code>localStorage</code>) and click <strong>Sync Models</strong>.</li>
+        <li><strong>Local Folder Access (Chrome/Edge):</strong> <code>Open Folder</code> requires <code>https://</code> (GitHub Pages) or <code>http://localhost</code>.</li>
       </ul>
-      <h3>2. Built-in Autonomous Agent Tools (10 Tools)</h3>
+      <h3>2. Built-in Autonomous Agent Tools (9 Tools)</h3>
       <ul>
         <li><code>update_steps</code> — Displays the live progress checklist above chat.</li>
         <li><code>list_files</code>, <code>read_file</code>, <code>search_files</code> — Inspects your opened folder safely.</li>
@@ -427,7 +425,6 @@
         <li><code>create_artifact</code> — Renders live HTML previews (with Preview/Source toggle), Markdown, or code in the right pane.</li>
         <li><code>run_js</code> — Executes JavaScript calculations/logic inside a sandboxed iframe.</li>
         <li><code>fetch_url</code> — Calls public CORS-enabled JSON APIs (e.g. GitHub API, Wikipedia).</li>
-        <li><code>send_to_esp32</code> — Writes two 16-char lines to your ESP32 16x2 LCD over Web Serial.</li>
       </ul>
       <h3>3. Shortcuts</h3>
       <ul>
@@ -465,10 +462,8 @@
     const statTurns = document.getElementById("statTurns");
     const statTools = document.getElementById("statTools");
     const statWorkspace = document.getElementById("statWorkspace");
-    const statEsp = document.getElementById("statEsp");
 
     let rootDirHandle = null;
-    let serialWriter = null;
     let currentArtifact = { title: "artifact.txt", kind: "markdown", content: "" };
     let showingArtSource = false;
     let history = [];
@@ -775,15 +770,6 @@
           name: "fetch_url",
           description: "Fetch a CORS-accessible public URL or JSON API.",
           parameters: { type: "OBJECT", properties: { url: { type: "STRING" } }, required: ["url"] }
-        },
-        {
-          name: "send_to_esp32",
-          description: "Display 2 lines (max 16 chars each) on the connected ESP32 16x2 LCD.",
-          parameters: {
-            type: "OBJECT",
-            properties: { line1: { type: "STRING" }, line2: { type: "STRING" } },
-            required: ["line1", "line2"]
-          }
         }
       ]
     }];
@@ -883,17 +869,6 @@
           clearTimeout(tid);
           return { ok: resp.ok, status: resp.status, body: (await resp.text()).slice(0, 8000) };
         }
-        if (name === "send_to_esp32") {
-          if (!serialWriter) return { ok: false, error: "ESP32 LCD not connected." };
-          const enc = new TextEncoder();
-          const r0 = enc.encode((args.line1 || "").slice(0, 16).padEnd(16, " ").slice(0, 16));
-          const r1 = enc.encode((args.line2 || "").slice(0, 16).padEnd(16, " ").slice(0, 16));
-          const pkt = new Uint8Array(34);
-          pkt[0] = 0xAA; pkt[1] = 0x55;
-          pkt.set(r0, 2); pkt.set(r1, 18);
-          await serialWriter.write(pkt);
-          return { ok: true };
-        }
         return { error: `Unknown tool: ${name}` };
       } catch (err) {
         return { ok: false, error: String(err) };
@@ -916,9 +891,10 @@
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
       const sysInst = {
         parts: [{
-          text: "You are TRON BOT, an executive autonomous Antigravity-style coding and research agent. " +
-                "Plan multi-step tasks with update_steps, inspect files with list_files/read_file/search_files before editing, " +
-                "use edit_file/write_file for workspace edits, use create_artifact for rich previews, and report strictly observed results."
+          text: "You are TRON BOT, an autonomous AI coding and workspace agent (similar to Codex or Claude Code). " +
+                "Execute whatever the user asks effectively and thoroughly: plan multi-step tasks with update_steps, " +
+                "inspect workspace files with list_files/read_file/search_files before editing, make clean edits with edit_file/write_file, " +
+                "test logic with run_js when useful, use create_artifact for standalone HTML/code/markdown outputs, and only report verified tool results."
         }]
       };
 
@@ -980,18 +956,6 @@
       }
     };
     refreshTreeBtn.onclick = () => refreshTree();
-
-    document.getElementById("espBtn").onclick = async () => {
-      try {
-        const port = await navigator.serial.requestPort();
-        await port.open({ baudRate: 115200 });
-        serialWriter = port.writable.getWriter();
-        document.getElementById("espBtn").textContent = "ESP32 Connected";
-        statEsp.textContent = "ESP32: Connected";
-      } catch (e) {
-        if (e.name !== "AbortError") appendMsg("error", `Web Serial: ${e}`);
-      }
-    };
 
     document.getElementById("copyRightBtn").onclick = () => {
       const txt = artifactPane.classList.contains("hidden") ? filePreview.textContent : currentArtifact.content;

@@ -1,22 +1,22 @@
 # TRON BOT
 
-Single-file autonomous workspace agent (`index.html`) inspired by Antigravity — featuring Light Executive & TRON Dark modes, live execution steps, workspace file editing, sandboxed JS execution, HTML artifact previews, and Web Serial ESP32 LCD integration.
+A single-file autonomous AI coding and workspace agent (`index.html`) that runs directly in your browser — plan tasks, read/search/edit local project files, run JavaScript checks, fetch APIs, and preview live code or HTML artifacts.
 
-## Live App (Recommended)
-Open directly over HTTPS (enables **Open Folder** and **ESP32 LCD** Web Serial):
+## Live App
+Open directly on GitHub Pages (HTTPS enables local folder access via **Open Folder**):
 `https://azasticmaxxer.github.io/tron-bot/`
 
-## Easy Download (GitHub Releases)
-Download `index.html` or `tron-bot-v1.0.0.zip` from the [**Releases**](https://github.com/azasticmaxxer/tron-bot/releases/latest) page and serve locally:
+## Download & Run Locally
+Download `index.html` or `tron-bot-v1.0.0.zip` from [**Releases**](https://github.com/azasticmaxxer/tron-bot/releases/latest) and run:
 ```bash
 python3 -m http.server 8090
 ```
-Then open `http://localhost:8090`, paste your Gemini API key from `aistudio.google.com`, and click **Sync Models** (defaults to `gemini-3.5-flash-lite`).
+Open `http://localhost:8090`, paste your Gemini API key from `aistudio.google.com`, click **Open Folder** to mount a project, and start assigning tasks.
 
-## Built-in Agent Tools (10 Tools)
-- `update_steps` — Live task checklist & progress counter
-- `list_files`, `read_file`, `write_file`, `edit_file`, `search_files` — Local folder access via Chrome File System Access API
-- `create_artifact` — Live HTML (`Preview`/`Source` toggle), Code, and Markdown pane
-- `run_js` — Sandboxed JavaScript execution iframe
-- `fetch_url` — Public URL/API fetcher
-- `send_to_esp32` — Push 16x2 frames to ESP32 via Web Serial
+## Built-in Agent Tools
+- `update_steps` — Live multi-step execution plan
+- `list_files`, `read_file`, `search_files` — Inspect local project files
+- `write_file`, `edit_file` — Create and edit project files directly
+- `create_artifact` — Render live HTML (`Preview`/`Source`), Code, or Markdown artifacts
+- `run_js` — Run sandboxed JavaScript checks/scripts
+- `fetch_url` — Query public JSON APIs and web endpoints
