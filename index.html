@@ -126,7 +126,22 @@
       padding: 14px 18px;
       min-height: 0;
     }
+    .workspace.full-chat { grid-template-columns: 1fr; }
     @media (max-width: 960px) { .workspace { grid-template-columns: 1fr; overflow: auto; } }
+
+    .attach-bar {
+      display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px 0;
+    }
+    .attach-bar.hidden { display: none; }
+    .attach-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 0.75rem; font-weight: 600; padding: 4px 9px; border-radius: 999px;
+      background: var(--surface-3); border: 1px solid var(--border); color: var(--text);
+    }
+    .attach-chip button {
+      border: none; background: none; padding: 0 2px; font-size: 0.85rem; color: var(--muted);
+    }
+    .attach-chip button:hover { color: var(--danger); background: none; }
 
     .card-pane {
       display: flex; flex-direction: column;
@@ -307,6 +322,7 @@
       <input id="apiKey" type="password" placeholder="Paste Gemini API Key" title="Stored locally in browser localStorage" style="width: 170px;" />
       <span id="keyBadge" class="key-badge need">Key Needed</span>
       <button id="openDirBtn" title="Grant read/write access to a local folder">Open Folder</button>
+      <button id="showPanelBtn" class="hidden" title="Show Workspace / Artifact Panel">Show Panel</button>
       <button id="themeBtn" title="Switch Light / TRON Dark theme">TRON Dark</button>
       <button id="guideBtn" title="How to use TRON BOT & available tools">? How to Use</button>
       <button id="exportBtn" title="Download chat + tool trace JSON">Export</button>
@@ -355,14 +371,17 @@
         <button class="starter" data-p="Build a clean executive HTML analytics dashboard artifact with interactive metrics.">HTML Artifact</button>
       </div>
 
+      <div class="attach-bar hidden" id="attachBar"></div>
       <form class="composer" id="chatForm">
+        <input id="attachInput" type="file" multiple accept="image/*,application/pdf,.txt,.md,.json,.csv,.js,.ts,.tsx,.jsx,.py,.html,.css,.xml,.yaml,.yml,.log,.sh,.c,.cpp,.h,.java,.rs,.go,.sql,.toml,.ini" class="hidden" />
+        <button type="button" id="attachBtn" title="Attach Images, PDFs, or Text/Code files (no video)">+ Attach</button>
         <textarea id="promptInput" placeholder="Assign a task to Tron Bot... (Enter to send, Shift+Enter for newline)"></textarea>
         <button type="button" class="danger hidden" id="stopBtn">Stop</button>
         <button type="submit" class="primary" id="sendBtn">Execute</button>
       </form>
     </section>
 
-    <section class="card-pane">
+    <section class="card-pane" id="rightPane">
       <div class="pane-head">
         <div class="tab-group">
           <button class="tab-btn active" id="tabFiles">Workspace (<span id="dirName">none</span>)</button>
@@ -373,6 +392,7 @@
           <button id="refreshTreeBtn" class="hidden">Refresh</button>
           <button id="copyRightBtn">Copy</button>
           <button id="dlArtifactBtn" class="hidden">Download</button>
+          <button id="closePanelBtn" title="Collapse Workspace / Artifact panel for full-screen chat">✕ Close</button>
         </div>
       </div>
 
@@ -443,6 +463,12 @@
     const stepsList = document.getElementById("stepsList");
     const stepsCounter = document.getElementById("stepsCounter");
     const chatFeed = document.getElementById("chatFeed");
+    const workspaceEl = document.querySelector(".workspace");
+    const rightPane = document.getElementById("rightPane");
+    const showPanelBtn = document.getElementById("showPanelBtn");
+    const closePanelBtn = document.getElementById("closePanelBtn");
+    const attachInput = document.getElementById("attachInput");
+    const attachBar = document.getElementById("attachBar");
     const promptInput = document.getElementById("promptInput");
     const sendBtn = document.getElementById("sendBtn");
     const stopBtn = document.getElementById("stopBtn");
@@ -466,6 +492,7 @@
     let rootDirHandle = null;
     let currentArtifact = { title: "artifact.txt", kind: "markdown", content: "" };
     let showingArtSource = false;
+    let attachments = [];
     let history = [];
     let promptHistory = [];
     let promptIdx = -1;
@@ -574,7 +601,18 @@
       return html || `<p>${escapeHtml(text)}</p>`;
     }
 
+    function setRightPanelOpen(open) {
+      rightPane.classList.toggle("hidden", !open);
+      workspaceEl.classList.toggle("full-chat", !open);
+      showPanelBtn.classList.toggle("hidden", open);
+      localStorage.setItem("tron_panel_open", open ? "1" : "0");
+    }
+    closePanelBtn.onclick = () => setRightPanelOpen(false);
+    showPanelBtn.onclick = () => setRightPanelOpen(true);
+    if (localStorage.getItem("tron_panel_open") === "0") setRightPanelOpen(false);
+
     function showTab(which) {
+      setRightPanelOpen(true);
       const isArt = which === "artifact";
       tabFiles.classList.toggle("active", !isArt);
       tabArtifact.classList.toggle("active", isArt);
@@ -875,15 +913,76 @@
       }
     }
 
-    async function runAgent(userText) {
+    function renderAttachBar() {
+      attachBar.innerHTML = "";
+      attachBar.classList.toggle("hidden", attachments.length === 0);
+      attachments.forEach((att, idx) => {
+        const chip = document.createElement("span");
+        chip.className = "attach-chip";
+        const tag = att.kind === "text" ? "TXT" : att.mime === "application/pdf" ? "PDF" : "IMG";
+        chip.textContent = `[${tag}] ${att.name} `;
+        const x = document.createElement("button");
+        x.type = "button";
+        x.textContent = "×";
+        x.onclick = () => { attachments.splice(idx, 1); renderAttachBar(); };
+        chip.appendChild(x);
+        attachBar.appendChild(chip);
+      });
+    }
+
+    function readAsBase64(file) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result).split(",")[1] || "");
+        r.onerror = () => reject(r.error);
+        r.readAsDataURL(file);
+      });
+    }
+
+    document.getElementById("attachBtn").onclick = () => attachInput.click();
+    attachInput.onchange = async () => {
+      const VIDEO_EXT = /\.(mp4|mkv|webm|avi|mov|m4v|flv|wmv)$/i;
+      for (const file of attachInput.files || []) {
+        if (file.type.startsWith("video/") || VIDEO_EXT.test(file.name)) {
+          appendMsg("error", `Skipped "${file.name}": video files are not supported (images, PDFs, and text/code only).`);
+          continue;
+        }
+        if (file.size > 18 * 1024 * 1024) {
+          appendMsg("error", `Skipped "${file.name}": file exceeds 18 MB limit.`);
+          continue;
+        }
+        if (file.type.startsWith("image/") || file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+          const mime = file.type || "application/pdf";
+          const b64 = await readAsBase64(file);
+          attachments.push({ kind: "inline", name: file.name, mime, data: b64 });
+        } else {
+          const text = await file.text();
+          attachments.push({ kind: "text", name: file.name, mime: "text/plain", text: text.slice(0, 60000) });
+        }
+      }
+      attachInput.value = "";
+      renderAttachBar();
+    };
+
+    async function runAgent(userText, batch = []) {
       const key = apiKeyInput.value.trim();
       if (!key) {
         appendMsg("error", "Enter your Gemini API key in the top bar first.");
         return;
       }
       localStorage.setItem("tron_gemini_key", key);
-      appendMsg("user", userText);
-      history.push({ role: "user", parts: [{ text: userText }] });
+      const labelSuffix = batch.length ? `\n\n[Attached: ${batch.map(a => a.name).join(", ")}]` : "";
+      appendMsg("user", (userText || "(Analyze attached file)") + labelSuffix);
+
+      const userParts = [{ text: userText || "Analyze the attached file(s)." }];
+      for (const att of batch) {
+        if (att.kind === "inline") {
+          userParts.push({ inlineData: { mimeType: att.mime, data: att.data } });
+        } else {
+          userParts.push({ text: `\n--- Attached File: ${att.name} ---\n${att.text}` });
+        }
+      }
+      history.push({ role: "user", parts: userParts });
       totalTurns++;
       statTurns.textContent = `Turns: ${totalTurns}`;
 
@@ -1007,11 +1106,14 @@
     document.getElementById("chatForm").onsubmit = async (e) => {
       e.preventDefault();
       const txt = promptInput.value.trim();
-      if (!txt || sendBtn.disabled) return;
-      promptHistory.push(txt);
+      if ((!txt && attachments.length === 0) || sendBtn.disabled) return;
+      if (txt) promptHistory.push(txt);
       promptIdx = -1;
       promptInput.value = "";
-      await runAgent(txt);
+      const batch = attachments.slice();
+      attachments = [];
+      renderAttachBar();
+      await runAgent(txt, batch);
     };
   </script>
 </body>
