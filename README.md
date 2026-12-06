@@ -61,19 +61,23 @@ Most AI chat interfaces only give you text you have to copy-paste by hand. Heavy
 
 ---
 
-## Built-in Agent Tools (9 Tools)
+## Built-in Agent Tools (19 Tools)
 
 | Tool | What It Does |
 | :--- | :--- |
 | `update_steps` | Displays a live task checklist (`pending` → `in_progress` → `done`) above the chat |
-| `list_files` | Lists files inside your mounted workspace folder |
-| `read_file` | Reads specific line ranges from local files |
-| `search_files` | Searches for text/symbols across your project |
-| `write_file` | Creates or updates files directly in your folder |
-| `edit_file` | Applies surgical text replacements inside existing files |
+| `list_files`, `read_file`, `search_files` | Inspects & searches files inside your mounted workspace folder |
+| `write_file`, `edit_file`, `delete_file`, `rename_file` | Full local workspace file management |
+| `diff_preview` | Renders a color-coded green/red line diff in the Artifact pane |
 | `create_artifact` | Renders live HTML (`Preview` / `Source`), Markdown, or code in the right pane |
 | `run_js` | Executes JavaScript safely in a sandboxed iframe and returns `console.log` / output |
+| `search_web` | Searches **GitHub**, **npm**, **PyPI**, and **Wikipedia** live |
 | `fetch_url` | Fetches public CORS-enabled URLs and JSON APIs |
+| `save_memory`, `read_memory` | Persistent `localStorage` notes remembered across `+ New Chat` sessions |
+| `export_zip` | Bundles generated multi-file projects into a 1-click `.zip` download |
+| `github_api` | Lists repos, reads/writes repo files, creates issues/gists via your GitHub token |
+| `gmail_api` | Reads, searches, or sends emails via your Gmail OAuth token |
+| `send_webhook` | Posts updates directly to your Discord or Slack webhook |
 
 ---
 
