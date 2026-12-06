@@ -7,6 +7,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
   <style>
     :root {
       /* Light Executive Theme (Default) */
@@ -544,6 +547,7 @@
     let currentArtifact = { title: "artifact.txt", kind: "markdown", content: "" };
     let showingArtSource = false;
     let attachments = [];
+    let lastImageAttachments = [];
     let history = [];
     let uiLog = [];
     let currentChatId = null;
@@ -971,6 +975,29 @@
             properties: { text: { type: "STRING" } },
             required: ["text"]
           }
+        },
+        {
+          name: "generate_qr",
+          description: "Generate a real scannable QR code from any text or URL and display it in the Artifact pane.",
+          parameters: {
+            type: "OBJECT",
+            properties: { text: { type: "STRING" }, label: { type: "STRING" } },
+            required: ["text"]
+          }
+        },
+        {
+          name: "generate_barcode",
+          description: "Generate a real scannable barcode (CODE128, EAN13, UPC, CODE39) and display it in the Artifact pane.",
+          parameters: {
+            type: "OBJECT",
+            properties: { text: { type: "STRING" }, format: { type: "STRING" } },
+            required: ["text"]
+          }
+        },
+        {
+          name: "scan_code",
+          description: "Decode any QR code or barcode from the user's attached image(s) using BarcodeDetector + jsQR.",
+          parameters: { type: "OBJECT", properties: {} }
         }
       ]
     }];
@@ -1157,6 +1184,39 @@
           const r = await fetch(wh, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
           return { ok: r.ok, status: r.status };
         }
+        if (name === "generate_qr") {
+          if (typeof window.qrcode !== "function") return { ok: false, error: "QR library failed to load." };
+          const text = String(args.text || "");
+          const qr = window.qrcode(0, "M");
+          qr.addData(text);
+          qr.make();
+          const svg = qr.createSvgTag({ cellSize: 8, margin: 4 });
+          const doc = `<!doctype html><html><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1222;font-family:system-ui,sans-serif;color:#f8fafc;">
+            <div style="text-align:center;background:#ffffff;color:#0f172a;padding:24px;border-radius:16px;box-shadow:0 12px 30px rgba(0,0,0,0.35);">
+              ${svg}
+              <div style="margin-top:12px;font-weight:700;font-size:14px;word-break:break-all;max-width:300px;">${escapeHtml(args.label || text)}</div>
+            </div></body></html>`;
+          return await execTool("create_artifact", { title: "qr-code.html", kind: "html", content: doc });
+        }
+        if (name === "generate_barcode") {
+          if (typeof window.JsBarcode !== "function") return { ok: false, error: "Barcode library failed to load." };
+          const text = String(args.text || "");
+          const fmt = String(args.format || "CODE128").toUpperCase();
+          const svgEl = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          window.JsBarcode(svgEl, text, { format: fmt, lineColor: "#0f172a", background: "#ffffff", width: 2.5, height: 100, displayValue: true });
+          const doc = `<!doctype html><html><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1222;font-family:system-ui,sans-serif;">
+            <div style="background:#ffffff;padding:24px;border-radius:16px;box-shadow:0 12px 30px rgba(0,0,0,0.35);">${svgEl.outerHTML}</div></body></html>`;
+          return await execTool("create_artifact", { title: "barcode.html", kind: "html", content: doc });
+        }
+        if (name === "scan_code") {
+          if (!lastImageAttachments.length) return { ok: false, error: "No image attached. Click + Attach to upload a QR/barcode image." };
+          const results = [];
+          for (const imgAtt of lastImageAttachments) {
+            const decoded = await decodeImageDataUrl(`data:${imgAtt.mime};base64,${imgAtt.data}`);
+            results.push({ file: imgAtt.name, decoded });
+          }
+          return { ok: true, results };
+        }
         return { error: `Unknown tool: ${name}` };
       } catch (err) {
         return { ok: false, error: String(err) };
@@ -1178,6 +1238,31 @@
         chip.appendChild(x);
         attachBar.appendChild(chip);
       });
+    }
+
+    async function decodeImageDataUrl(dataUrl) {
+      const img = new Image();
+      img.src = dataUrl;
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
+      const found = [];
+      if ("BarcodeDetector" in window) {
+        try {
+          const det = new window.BarcodeDetector();
+          const codes = await det.detect(img);
+          for (const c of codes) found.push({ format: c.format, rawValue: c.rawValue });
+        } catch {}
+      }
+      if (!found.length && typeof window.jsQR === "function") {
+        const cv = document.createElement("canvas");
+        cv.width = img.naturalWidth;
+        cv.height = img.naturalHeight;
+        const ctx = cv.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        const imData = ctx.getImageData(0, 0, cv.width, cv.height);
+        const qr = window.jsQR(imData.data, cv.width, cv.height);
+        if (qr) found.push({ format: "qr_code", rawValue: qr.data });
+      }
+      return found.length ? found : [{ error: "No readable QR or barcode detected in image" }];
     }
 
     function readAsBase64(file) {
@@ -1223,6 +1308,8 @@
       localStorage.setItem("tron_gemini_key", key);
       const labelSuffix = batch.length ? `\n\n[Attached: ${batch.map(a => a.name).join(", ")}]` : "";
       appendMsg("user", (userText || "(Analyze attached file)") + labelSuffix);
+      const imgs = batch.filter(a => a.kind === "inline" && a.mime.startsWith("image/"));
+      if (imgs.length) lastImageAttachments = imgs;
 
       const userParts = [{ text: userText || "Analyze the attached file(s)." }];
       for (const att of batch) {

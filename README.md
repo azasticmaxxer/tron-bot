@@ -61,7 +61,7 @@ Most AI chat interfaces only give you text you have to copy-paste by hand. Heavy
 
 ---
 
-## Built-in Agent Tools (19 Tools)
+## Built-in Agent Tools (22 Tools)
 
 | Tool | What It Does |
 | :--- | :--- |
@@ -70,6 +70,7 @@ Most AI chat interfaces only give you text you have to copy-paste by hand. Heavy
 | `write_file`, `edit_file`, `delete_file`, `rename_file` | Full local workspace file management |
 | `diff_preview` | Renders a color-coded green/red line diff in the Artifact pane |
 | `create_artifact` | Renders live HTML (`Preview` / `Source`), Markdown, or code in the right pane |
+| `generate_qr`, `generate_barcode`, `scan_code` | Generates scannable QR codes & barcodes (`CODE128`/`EAN13`) and decodes uploaded QR/barcode images |
 | `run_js` | Executes JavaScript safely in a sandboxed iframe and returns `console.log` / output |
 | `search_web` | Searches **GitHub**, **npm**, **PyPI**, and **Wikipedia** live |
 | `fetch_url` | Fetches public CORS-enabled URLs and JSON APIs |
