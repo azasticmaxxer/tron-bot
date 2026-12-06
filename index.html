@@ -298,6 +298,25 @@
       font-family: "JetBrains Mono", monospace; font-size: 0.8em;
       background: var(--surface-3); padding: 1px 5px; border-radius: 4px; color: var(--text);
     }
+
+    /* Previous Chats Drawer */
+    .chats-drawer {
+      position: fixed; top: 58px; left: 14px; bottom: 38px; width: 285px; z-index: 45;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden;
+    }
+    .chats-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .chat-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--surface-2); cursor: pointer; font-size: 0.81rem;
+    }
+    .chat-row:hover, .chat-row.active { border-color: var(--accent); background: var(--surface-3); }
+    .chat-row-meta { overflow: hidden; flex: 1; }
+    .chat-row-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chat-row-sub { font-size: 0.7rem; color: var(--muted); }
+    .chat-del { border: none; background: none; color: var(--muted); padding: 2px 5px; font-size: 0.9rem; }
+    .chat-del:hover { color: var(--danger); background: none; }
   </style>
 </head>
 <body>
@@ -321,6 +340,8 @@
       <button id="syncModelsBtn" title="Fetch models available for your API key">Sync Models</button>
       <input id="apiKey" type="password" placeholder="Paste Gemini API Key" title="Stored locally in browser localStorage" style="width: 170px;" />
       <span id="keyBadge" class="key-badge need">Key Needed</span>
+      <button id="chatsBtn" title="View previous saved chats">Chats</button>
+      <button id="newChatBtn" title="Start a new chat">+ New Chat</button>
       <button id="openDirBtn" title="Grant read/write access to a local folder">Open Folder</button>
       <button id="showPanelBtn" class="hidden" title="Show Workspace / Artifact Panel">Show Panel</button>
       <button id="themeBtn" title="Switch Light / TRON Dark theme">TRON Dark</button>
@@ -426,6 +447,14 @@
     </div>
   </footer>
 
+  <aside id="chatsDrawer" class="chats-drawer hidden">
+    <div class="pane-head">
+      <span class="pane-title">Previous Chats</span>
+      <button id="closeChatsBtn">✕</button>
+    </div>
+    <div class="chats-list" id="chatsList"></div>
+  </aside>
+
   <div id="guideModal" class="modal-backdrop hidden">
     <div class="modal-box">
       <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -494,6 +523,8 @@
     let showingArtSource = false;
     let attachments = [];
     let history = [];
+    let uiLog = [];
+    let currentChatId = null;
     let promptHistory = [];
     let promptIdx = -1;
     let totalTurns = 0;
@@ -632,17 +663,23 @@
       if (showingArtSource) artifactCode.textContent = currentArtifact.content;
     };
 
-    function appendMsg(cls, text) {
+    function appendMsg(cls, text, skipSave = false) {
+      const wc = document.getElementById("welcomeCard");
+      if (wc) wc.classList.add("hidden");
       const div = document.createElement("div");
       div.className = `msg ${cls}`;
       if (cls === "assistant") div.innerHTML = renderMiniMarkdown(text);
       else div.textContent = text;
       chatFeed.appendChild(div);
       chatFeed.scrollTop = chatFeed.scrollHeight;
+      if (!skipSave) {
+        uiLog.push({ type: "msg", cls, text });
+        saveCurrentSession();
+      }
       return div;
     }
 
-    function appendToolCard(name, args, result) {
+    function appendToolCard(name, args, result, skipSave = false) {
       totalTools += 1;
       statTools.textContent = `Tool Calls: ${totalTools}`;
       const d = document.createElement("details");
@@ -656,6 +693,10 @@
       d.appendChild(p);
       chatFeed.appendChild(d);
       chatFeed.scrollTop = chatFeed.scrollHeight;
+      if (!skipSave) {
+        uiLog.push({ type: "tool", name, args, result });
+        saveCurrentSession();
+      }
     }
 
     async function walkDir(handle, prefix = "", out = []) {
@@ -1075,16 +1116,118 @@
       a.click();
     };
 
-    document.getElementById("clearBtn").onclick = () => {
+    const SESSIONS_KEY = "tron_sessions_v1";
+    const chatsDrawer = document.getElementById("chatsDrawer");
+    const chatsList = document.getElementById("chatsList");
+
+    function getSessions() {
+      try { return JSON.parse(localStorage.getItem(SESSIONS_KEY) || "[]"); }
+      catch { return []; }
+    }
+    function setSessions(arr) {
+      try { localStorage.setItem(SESSIONS_KEY, JSON.stringify(arr.slice(0, 25))); }
+      catch {}
+    }
+    function stripHeavyInline(hist) {
+      return hist.map(h => ({
+        role: h.role,
+        parts: (h.parts || []).map(p => p.inlineData ? { text: `[${p.inlineData.mimeType} attachment]` } : p)
+      }));
+    }
+    function saveCurrentSession() {
+      if (!uiLog.length) return;
+      if (!currentChatId) currentChatId = "c_" + Date.now();
+      const firstUser = uiLog.find(x => x.type === "msg" && x.cls === "user");
+      const title = (firstUser?.text || "Untitled Chat").split("\n")[0].slice(0, 42);
+      const sessions = getSessions().filter(s => s.id !== currentChatId);
+      sessions.unshift({
+        id: currentChatId,
+        title,
+        updatedAt: Date.now(),
+        turns: totalTurns,
+        history: stripHeavyInline(history),
+        uiLog: uiLog.slice(-100),
+      });
+      setSessions(sessions);
+      renderChatsList();
+    }
+    function renderChatsList() {
+      const sessions = getSessions();
+      chatsList.innerHTML = sessions.length ? "" : '<div style="padding:12px;color:var(--muted);font-size:0.82rem;">No saved chats yet.</div>';
+      for (const s of sessions) {
+        const row = document.createElement("div");
+        row.className = "chat-row" + (s.id === currentChatId ? " active" : "");
+        const meta = document.createElement("div");
+        meta.className = "chat-row-meta";
+        const t = document.createElement("div");
+        t.className = "chat-row-title";
+        t.textContent = s.title;
+        const sub = document.createElement("div");
+        sub.className = "chat-row-sub";
+        sub.textContent = `${new Date(s.updatedAt).toLocaleString()} · ${s.turns || 0} turns`;
+        meta.appendChild(t);
+        meta.appendChild(sub);
+        meta.onclick = () => { loadSession(s.id); chatsDrawer.classList.add("hidden"); };
+        const del = document.createElement("button");
+        del.className = "chat-del";
+        del.textContent = "×";
+        del.onclick = (e) => {
+          e.stopPropagation();
+          setSessions(getSessions().filter(x => x.id !== s.id));
+          if (currentChatId === s.id) startNewChat();
+          else renderChatsList();
+        };
+        row.appendChild(meta);
+        row.appendChild(del);
+        chatsList.appendChild(row);
+      }
+    }
+    function loadSession(id) {
+      const s = getSessions().find(x => x.id === id);
+      if (!s) return;
+      currentChatId = s.id;
+      history = s.history || [];
+      uiLog = s.uiLog || [];
+      totalTurns = s.turns || 0;
+      totalTools = 0;
+      statTurns.textContent = `Turns: ${totalTurns}`;
+      statTools.textContent = "Tool Calls: 0";
+      chatFeed.innerHTML = "";
+      stepsBar.classList.remove("visible");
+      for (const item of uiLog) {
+        if (item.type === "msg") appendMsg(item.cls, item.text, true);
+        else if (item.type === "tool") appendToolCard(item.name, item.args, item.result, true);
+      }
+      renderChatsList();
+    }
+    function startNewChat() {
+      currentChatId = null;
       history = [];
+      uiLog = [];
       totalTurns = 0;
       totalTools = 0;
       statTurns.textContent = "Turns: 0";
       statTools.textContent = "Tool Calls: 0";
-      chatFeed.innerHTML = "";
       stepsBar.classList.remove("visible");
-      appendMsg("assistant", "<p>Session cleared. Ready for next task.</p>".replace(/<[^>]+>/g, "") || "Session cleared.");
+      chatFeed.innerHTML = "";
+      appendMsg("assistant", "New chat started. Ready for your next task.", true);
+      renderChatsList();
+    }
+
+    document.getElementById("chatsBtn").onclick = () => {
+      renderChatsList();
+      chatsDrawer.classList.toggle("hidden");
     };
+    document.getElementById("closeChatsBtn").onclick = () => chatsDrawer.classList.add("hidden");
+    document.getElementById("newChatBtn").onclick = () => {
+      startNewChat();
+      chatsDrawer.classList.add("hidden");
+    };
+    const existingSessions = getSessions();
+    if (existingSessions.length) loadSession(existingSessions[0].id);
+    else renderChatsList();
+
+    document.getElementById("clearBtn").onclick = () => startNewChat();
 
     document.querySelectorAll(".starter").forEach(b => {
       b.onclick = () => { promptInput.value = b.dataset.p; promptInput.focus(); };
