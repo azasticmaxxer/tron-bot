@@ -298,9 +298,12 @@
 
     <div class="toolbar">
       <select id="modelSelect" title="Select Gemini Model">
-        <option value="gemini-2.5-flash">gemini-2.5-flash (Fast)</option>
-        <option value="gemini-2.5-pro">gemini-2.5-pro (Deep)</option>
+        <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Recommended)</option>
+        <option value="gemini-3.5-flash">gemini-3.5-flash</option>
+        <option value="gemini-3.1-pro-preview">gemini-3.1-pro-preview</option>
+        <option value="gemini-2.5-flash">gemini-2.5-flash (Legacy)</option>
       </select>
+      <button id="syncModelsBtn" title="Fetch models available for your API key">Sync Models</button>
       <input id="apiKey" type="password" placeholder="Paste Gemini API Key" title="Stored locally in browser localStorage" style="width: 170px;" />
       <span id="keyBadge" class="key-badge need">Key Needed</span>
       <button id="openDirBtn" title="Grant read/write access to a local folder">Open Folder</button>
@@ -395,7 +398,7 @@
 
   <footer class="statusbar">
     <div class="stat-group">
-      <span id="statModel">Model: gemini-2.5-flash</span>
+      <span id="statModel">Model: gemini-3.5-flash-lite</span>
       <span id="statTurns">Turns: 0</span>
       <span id="statTools">Tool Calls: 0</span>
     </div>
@@ -487,8 +490,48 @@
     apiKeyInput.onchange = () => {
       localStorage.setItem("tron_gemini_key", apiKeyInput.value.trim());
       syncKeyBadge();
+      if (apiKeyInput.value.trim()) syncModels(true);
     };
-    modelSelect.onchange = () => { statModel.textContent = `Model: ${modelSelect.value}`; };
+    modelSelect.onchange = () => {
+      statModel.textContent = `Model: ${modelSelect.value}`;
+      localStorage.setItem("tron_model", modelSelect.value);
+    };
+    const savedModel = localStorage.getItem("tron_model");
+    if (savedModel && [...modelSelect.options].some(o => o.value === savedModel)) {
+      modelSelect.value = savedModel;
+    }
+    statModel.textContent = `Model: ${modelSelect.value}`;
+
+    async function syncModels(silent = false) {
+      const key = apiKeyInput.value.trim();
+      if (!key) { if (!silent) appendMsg("error", "Enter your Gemini API key first to sync available models."); return; }
+      try {
+        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
+        const data = await resp.json();
+        if (!resp.ok) { if (!silent) appendMsg("error", data.error?.message || `HTTP ${resp.status}`); return; }
+        const valid = (data.models || [])
+          .filter(m => (m.supportedGenerationMethods || []).includes("generateContent") && m.name.includes("gemini"))
+          .map(m => m.name.replace(/^models\//, ""));
+        if (!valid.length) return;
+        const prev = modelSelect.value;
+        modelSelect.innerHTML = "";
+        const preferred = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-pro-preview"];
+        const ordered = [...preferred.filter(p => valid.includes(p)), ...valid.filter(v => !preferred.includes(v))];
+        for (const id of ordered) {
+          const opt = document.createElement("option");
+          opt.value = id;
+          opt.textContent = id === "gemini-3.5-flash-lite" ? `${id} (Recommended)` : id;
+          modelSelect.appendChild(opt);
+        }
+        modelSelect.value = valid.includes(prev) ? prev : ordered[0];
+        statModel.textContent = `Model: ${modelSelect.value}`;
+        localStorage.setItem("tron_model", modelSelect.value);
+        if (!silent) appendMsg("assistant", `Synced **${ordered.length}** available Gemini models for your API key.`);
+      } catch (e) {
+        if (!silent) appendMsg("error", `Sync models failed: ${e}`);
+      }
+    }
+    document.getElementById("syncModelsBtn").onclick = () => syncModels(false);
 
     const guideModal = document.getElementById("guideModal");
     document.getElementById("guideBtn").onclick = () => guideModal.classList.remove("hidden");
